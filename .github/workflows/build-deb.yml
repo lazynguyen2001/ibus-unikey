@@ -1,4 +1,4 @@
-name: Build Ubuntu .deb (Latest GCC)
+name: Build Ubuntu .deb (Latest GCC & GNOME 51 Ready)
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-deb:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout source code
@@ -29,13 +29,13 @@ jobs:
             --slave /usr/bin/g++ g++ /usr/bin/g++-14
           gcc --version
 
-      - name: Patch legacy C++ syntax for GCC 14 (C++17)
+      - name: Patch C++17 (GCC 14) and Wayland/GTK3 (GNOME 51)
         run: |
-          # Xóa từ khóa register
+          # 1. Xóa từ khóa register đã bị loại bỏ trong C++17
           find . -type f \( -name "*.cpp" -o -name "*.cc" -o -name "*.h" \) \
             -exec sed -i 's/\bregister\b//g' {} +
 
-          # Bổ sung header chuẩn C++ còn thiếu
+          # 2. Bổ sung header chuẩn C++ còn thiếu trên GCC 14+
           for f in $(find src ukengine -type f \( -name "*.cpp" -o -name "*.h" \) 2>/dev/null); do
             if grep -qE '\b(uint32_t|uint16_t|uint8_t|int32_t)\b' "$f" && ! grep -q '<cstdint>' "$f"; then
               sed -i '1i #include <cstdint>' "$f"
@@ -48,14 +48,15 @@ jobs:
             fi
           done
 
-          # Sửa lỗi const char* với strchr/strstr/strpbrk
+          # 3. Sửa lỗi const char* với strchr/strstr/strpbrk
           find . -type f \( -name "*.cpp" -o -name "*.c" \) \
             -exec sed -i -E 's/^([[:space:]]*)char[[:space:]]*\*[[:space:]]*([a-zA-Z0-9_]+[[:space:]]*=[[:space:]]*str(chr|str|pbrk)\()/\1const char *\2/g' {} +
 
-          # Cập nhật chuẩn C++17 cho Autotools / CMake
+          # 4. Cập nhật chuẩn C++17 và ép dùng GTK3 cho Autotools / CMake
           if [ -f "configure.ac" ]; then
             sed -i 's/-std=c++[0-9a-zA-Z+]*/-std=c++17/g' configure.ac
             grep -q "std=c++17" configure.ac || echo 'CXXFLAGS="$CXXFLAGS -std=c++17"' >> configure.ac
+            sed -i 's/gtk+-2.0/gtk+-3.0/g' configure.ac
           fi
           if [ -f "CMakeLists.txt" ]; then
             sed -i 's/CMAKE_CXX_STANDARD [0-9]*/CMAKE_CXX_STANDARD 17/g' CMakeLists.txt
@@ -69,15 +70,7 @@ jobs:
             sed -i 's/^Depends:.*/Depends: ${shlibs:Depends}, ${misc:Depends}, ibus, libgtk-3-0/' debian/control
           fi
 
-          cat << 'RULES' > debian/rules
-          #!/usr/bin/make -f
-          export DEB_BUILD_MAINT_OPTIONS = hardening=+all
-          export DEB_CXXFLAGS_MAINT_APPEND = -std=c++17
-          export DEB_CFLAGS_MAINT_APPEND = -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration
-
-          %:
-          	dh $@
-          RULES
+          printf '#!/usr/bin/make -f\nexport DEB_BUILD_MAINT_OPTIONS = hardening=+all\nexport DEB_CXXFLAGS_MAINT_APPEND = -std=c++17\nexport DEB_CFLAGS_MAINT_APPEND = -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration\n\n%%:\n\tdh $@\n' > debian/rules
           chmod +x debian/rules
 
           dpkg-buildpackage -us -uc -b
