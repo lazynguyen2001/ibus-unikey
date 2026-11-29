@@ -62,11 +62,50 @@ jobs:
 
       - name: Configure Debian packaging and build .deb
         run: |
-          if [ ! -d "debian" ]; then
-            mkdir -p debian/source
-            echo "3.0 (native)" > debian/source/format
-            printf 'Source: ibus-unikey\nSection: utils\nPriority: optional\nMaintainer: lazynguyen2001 <lazynguyen2001@users.noreply.github.com>\nBuild-Depends: debhelper-compat (= 13), pkg-config, intltool, gettext, cmake, libibus-1.0-dev, libgtk-3-dev\nStandards-Version: 4.6.2\n\nPackage: ibus-unikey\nArchitecture: any\nDepends: ${shlibs:Depends},${misc:Depends}, ibus, libgtk-3-0\nDescription: Vietnamese Input Method Engine for IBus using Unikey Engine\n IBus-Unikey is an input method engine for IBus based on Unikey,\n modernized for latest GCC and GNOME Wayland.\n' > debian/control
-            printf 'ibus-unikey (0.7.1-1) unstable; urgency=medium\n\n  * Modernize build for latest GCC and GNOME 51 Wayland.\n\n -- lazynguyen2001 <lazynguyen2001@users.noreply.github.com>  Sun, 29 Nov 2026 00:00:00 +0000\n' > debian/changelog
-          fi
+          python3 -c '
+          import os
+          os.makedirs("debian/source", exist_ok=True)
+          with open("debian/source/format", "w") as f:
+              f.write("3.0 (native)\n")
+          with open("debian/control", "w") as f:
+              f.write("""Source: ibus-unikey
+          Section: utils
+          Priority: optional
+          Maintainer: lazynguyen2001 <lazynguyen2001@users.noreply.github.com>
+          Build-Depends: debhelper-compat (= 13), pkg-config, intltool, gettext, cmake, libibus-1.0-dev, libgtk-3-dev
+          Standards-Version: 4.6.2
 
-          printf '#!/usr/bin/make -f\nexport DEB_BUILD_MAINT_OPTIONS = hardening=+all\nexport DEB_CXXFLAGS_MAINT_APPEND = -std=c++17\nexport DEB_CFLAGS_MAINT_APPEND = -Wno-error=incompatible-pointer-types -
+          Package: ibus-unikey
+          Architecture: any
+          Depends: ${shlibs:Depends}, ${misc:Depends}, ibus, libgtk-3-0
+          Description: Vietnamese Input Method Engine for IBus using Unikey Engine
+           IBus-Unikey is an input method engine for IBus based on Unikey,
+           modernized for latest GCC and GNOME Wayland.
+          """)
+          with open("debian/changelog", "w") as f:
+              f.write("""ibus-unikey (0.7.1-1) unstable; urgency=medium
+
+            * Modernize build for latest GCC and GNOME 51 Wayland.
+
+           -- lazynguyen2001 <lazynguyen2001@users.noreply.github.com>  Sun, 29 Nov 2026 00:00:00 +0000
+          """)
+          with open("debian/rules", "w") as f:
+              f.write("#!/usr/bin/make -f\nexport DEB_BUILD_MAINT_OPTIONS = hardening=+all\nexport DEB_CXXFLAGS_MAINT_APPEND = -std=c++17\nexport DEB_CFLAGS_MAINT_APPEND = -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration\n\n%:\n\tdh $@\n\noverride_dh_auto_configure:\n\tdh_auto_configure -- -DCMAKE_POLICY_VERSION_MINIMUM=3.5\n")
+          os.chmod("debian/rules", 0o755)
+          '
+
+          dpkg-buildpackage -us -uc -b
+          mkdir -p dist
+          cp ../*.deb dist/
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ibus-unikey-ubuntu-deb
+          path: dist/*.deb
+
+      - name: Create GitHub Release (when pushing a version tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.deb
